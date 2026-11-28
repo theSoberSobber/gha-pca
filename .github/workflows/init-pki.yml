@@ -66,6 +66,7 @@ jobs:
           pca_select root; pca_gencrl pages-out/root.crl
           pca_select svc;  pca_gencrl pages-out/svc-int.crl
           cp certs/root.crt certs/svc-int.crt certs/svc-chain.pem pages-out/
+          cp pages/index.html pages-out/index.html
 
           gh secret set ROOT_CA_KEY --env pca-signer --repo "$GITHUB_REPOSITORY" < "$WORK/root.key"
           gh secret set SVC_INT_KEY --env pca-signer --repo "$GITHUB_REPOSITORY" < "$WORK/svc.key"

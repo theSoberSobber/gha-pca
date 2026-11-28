@@ -36,6 +36,51 @@ Every job that touches a CA key runs in the `pca-signer` environment, and every
 workflow shares the `pca-ledger` concurrency group so `db/` is never written
 concurrently.
 
+## Where the CA keys live (environment secrets as a poor man's HSM)
+
+There is no HSM and no key file in the repository. Instead, GitHub environment
+secrets stand in for one:
+
+- **Generated in RAM, never on disk.** `init-pki.yml` runs `openssl genpkey` into
+  `/dev/shm/work` (tmpfs). The key exists only in memory-backed storage, never
+  in the workspace, an artifact, a cache, a log, or a commit.
+- **Sealed immediately.** The key is piped straight into
+  `gh secret set ROOT_CA_KEY --env pca-signer`, which encrypts it with the
+  environment's public key and uploads the ciphertext. GitHub stores it
+  encrypted and **never returns it**: environment secrets are write-only through
+  the UI, the API and the CLI, and are masked in logs.
+- **Used, then shredded.** Signing jobs pull `secrets.ROOT_CA_KEY` back into the
+  runner's tmpfs, write it to `/dev/shm/work`, sign, and a `trap ... EXIT`
+  handler `shred`s it. A fresh ephemeral runner is used for every run, so
+  nothing survives the job.
+- **Not a real HSM.** There is no tamper resistance, no non-exportable key, no
+  rate limit, and no hardware boundary: anyone who can edit workflows on `main`
+  can read the secret out, and GitHub (plus repository admins) sits inside the
+  trust base. It buys you "no human and no repository ever sees the private
+  key", which is a lot, but it is not "the key cannot be stolen".
+
+The one-time bootstrap needs a short-lived PAT because the workflow itself has
+to write an environment secret; `init-pki.yml` deletes `BOOTSTRAP_PAT` at the end
+of the run, and there is no bootstrap path that avoids handing the workflow that
+capability for one run.
+
+## What is published on `gh-pages`
+
+| File | What it is | Signed by |
+| --- | --- | --- |
+| `root.crt` | Root CA certificate | itself (self-signed) |
+| `svc-int.crt` | Services Intermediate CA — the CA that actually issues your `server` and `client` certs | Root |
+| `svc-chain.pem` | `svc-int.crt` followed by `root.crt`, i.e. the chain a server should send so clients can build a path | — |
+| `root.crl` | DER CRL for everything the Root issued (the Intermediate, `mitm-ca` certs) | Root |
+| `svc-int.crl` | DER CRL for everything the Intermediate issued (`server`, `client`) | Services Intermediate |
+| `index.html` | Human-readable landing page listing the files above | — |
+
+`svc-int` is shorthand for **services intermediate**: after init there are exactly
+two CAs, the Root and that single Intermediate. `svc-chain.pem` is not a third
+CA — it is the same Intermediate plus the Root concatenated, for convenience.
+The `mitm-ca` profile is different again: those sub-CAs are signed by the **Root**
+and are never published here.
+
 ## Prerequisites (do these in order, before the first run)
 
 1. **Create the environment.** *Settings → Environments → New environment* →
@@ -199,6 +244,8 @@ expiry within its 14-day validity window.
 config/openssl.cnf
 scripts/ca-lib.sh          # shared helpers (sourced by workflows)
 scripts/pca-request.sh     # consumer CLI
+pages/index.html           # landing page published to gh-pages (fixes a 404 at the site root)
 certs/                     # public certs after init (root.crt, svc-int.crt, svc-chain.pem)
 db/                        # OpenSSL ca ledger (index, serial, crlnumber, last-refresh)
+spec.md                    # the design spec this repo implements (history, not runtime)
 ```

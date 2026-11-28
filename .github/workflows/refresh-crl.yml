@@ -42,7 +42,7 @@ jobs:
           git add db
           git commit -m 'chore(pki): weekly CRL refresh'
           git push
-      - run: rm -rf pages-dir/.git
+      - run: rm -rf pages-dir/.git && cp pages/index.html pages-dir/index.html
       - uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453  # v4.1.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
