@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gha-pca — public trust material</title>
+<style>
+  :root { color-scheme: dark light; }
+  body {
+    margin: 0 auto; max-width: 44rem; padding: 3rem 1.25rem 4rem;
+    font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #0f1115; color: #e6e6e6;
+  }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; letter-spacing: -.01em; }
+  p.lede { color: #9aa0a6; margin-top: 0; }
+  h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .08em;
+       color: #9aa0a6; margin: 2.5rem 0 .5rem; font-weight: 600; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { border-top: 1px solid #23262d; padding: .7rem 0; display: flex;
+       justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+  li:last-child { border-bottom: 1px solid #23262d; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .9em; }
+  a { color: #7aa2f7; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .note { margin-top: 2.5rem; padding: 1rem 1.1rem; border-radius: .5rem;
+          background: #171a21; border: 1px solid #23262d; color: #b9bec6;
+          font-size: .9rem; }
+  footer { margin-top: 2.5rem; color: #6b7280; font-size: .8rem; }
+</style>
+</head>
+<body>
+<h1>gha-pca</h1>
+<p class="lede">Public distribution point for a private PKI run entirely in GitHub Actions.</p>
+
+<h2>Certificate authorities</h2>
+<ul>
+  <li><span><code>root.crt</code> — Root CA</span><a href="root.crt" download>PEM</a></li>
+  <li><span><code>svc-int.crt</code> — Services Intermediate CA</span><a href="svc-int.crt" download>PEM</a></li>
+  <li><span><code>svc-chain.pem</code> — Intermediate + Root</span><a href="svc-chain.pem" download>PEM</a></li>
+</ul>
+
+<h2>Certificate revocation lists (DER)</h2>
+<ul>
+  <li><span><code>root.crl</code> — issued by the Root CA</span><a href="root.crl" download>CRL</a></li>
+  <li><span><code>svc-int.crl</code> — issued by the Services Intermediate CA</span><a href="svc-int.crl" download>CRL</a></li>
+</ul>
+
+<div class="note">
+  These CRLs are re-signed on every revocation and weekly, and are valid for 14
+  days. Their URLs are embedded in every issued certificate, so they must stay
+  reachable. Plain <code>http://</code> links 301-redirect here to
+  <code>https://</code>; clients must follow redirects when fetching a CRL.
+</div>
+
+<div class="note">
+  Everything on this site is public. Certificates carry no private key material,
+  and nothing here should be treated as secret.
+</div>
+
+<footer>gha-pca — no JavaScript, no tracking, just DER.</footer>
+</body>
+</html>
