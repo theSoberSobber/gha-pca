@@ -1,0 +1,91 @@
+name: 1. Init PKI (One-Time Bootstrap)
+on:
+  workflow_dispatch:
+    inputs:
+      root_cn:
+        description: 'Common Name for Root CA'
+        required: true
+        default: 'GHA Private Root CA'
+        type: string
+      svc_int_cn:
+        description: 'Common Name for Services Intermediate CA'
+        required: true
+        default: 'GHA Services Intermediate CA'
+        type: string
+      force_reinit:
+        description: 'Type OVERWRITE to re-initialize (invalidates ALL existing certs)'
+        required: false
+        default: ''
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: pca-ledger
+  cancel-in-progress: false
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    environment: pca-signer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Guard
+        env:
+          FORCE: ${{ inputs.force_reinit }}
+          BOOTSTRAP_PAT: ${{ secrets.BOOTSTRAP_PAT }}
+        run: |
+          [ -n "$BOOTSTRAP_PAT" ] || { echo "::error::environment secret BOOTSTRAP_PAT missing"; exit 1; }
+          if [ -f certs/root.crt ] && [ "$FORCE" != "OVERWRITE" ]; then
+            echo "::error::certs/root.crt exists; set force_reinit=OVERWRITE to replace"; exit 1
+          fi
+      - name: Generate CAs in RAM and seal keys
+        env:
+          GH_TOKEN: ${{ secrets.BOOTSTRAP_PAT }}
+          ROOT_CN: ${{ inputs.root_cn }}
+          SVC_CN: ${{ inputs.svc_int_cn }}
+        run: |
+          set -euo pipefail
+          . scripts/ca-lib.sh
+          re='^[A-Za-z0-9._-][A-Za-z0-9 ._-]{0,63}$'
+          [[ "$ROOT_CN" =~ $re ]] && [[ "$SVC_CN" =~ $re ]] || { echo "::error::invalid CN"; exit 1; }
+          mkdir -p certs db pages-out
+          for ca in root svc; do : > "db/${ca}-index.txt"; echo 1000 > "db/${ca}-serial"; echo 1000 > "db/${ca}-crlnumber"; done
+
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$WORK/root.key"
+          # config/openssl.cnf expands $ENV::* while parsing, so select a CA first
+          pca_select root
+          openssl req -new -x509 -sha256 -key "$WORK/root.key" -out certs/root.crt -days 3650 -subj "/CN=${ROOT_CN}" -config config/openssl.cnf -extensions ext_root_ca
+
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$WORK/svc.key"
+          openssl req -new -sha256 -key "$WORK/svc.key" -out "$WORK/svc-int.csr" -subj "/CN=${SVC_CN}" -config config/openssl.cnf
+
+          pca_select root
+          pca_sign ext_svc_int 1825 "$WORK/svc-int.csr" certs/svc-int.crt
+          cat certs/svc-int.crt certs/root.crt > certs/svc-chain.pem
+          openssl verify -CAfile certs/root.crt certs/svc-int.crt
+
+          pca_select root; pca_gencrl pages-out/root.crl
+          pca_select svc;  pca_gencrl pages-out/svc-int.crl
+          cp certs/root.crt certs/svc-int.crt certs/svc-chain.pem pages-out/
+
+          gh secret set ROOT_CA_KEY --env pca-signer --repo "$GITHUB_REPOSITORY" < "$WORK/root.key"
+          gh secret set SVC_INT_KEY --env pca-signer --repo "$GITHUB_REPOSITORY" < "$WORK/svc.key"
+          pca_cleanup
+      - name: Commit public certs and ledger to main
+        run: |
+          git config user.name gha-pca-bot
+          git config user.email gha-pca-bot@users.noreply.github.com
+          git add certs db
+          git commit -m 'chore(pki): initialize Root and Services Intermediate CAs'
+          git push
+      - name: Publish CRLs and public certs to gh-pages
+        uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453  # v4.1.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./pages-out
+          publish_branch: gh-pages
+          force_orphan: true
+      - name: Delete bootstrap PAT secret
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.BOOTSTRAP_PAT }}
+        run: gh secret delete BOOTSTRAP_PAT --env pca-signer --repo "$GITHUB_REPOSITORY" || true

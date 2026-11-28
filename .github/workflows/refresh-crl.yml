@@ -1,0 +1,50 @@
+name: 4. Refresh CRLs (Weekly Cron)
+on:
+  schedule:
+    - cron: '0 0 * * 0'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: pca-ledger
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    environment: pca-signer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: gh-pages
+          path: pages-dir
+      - name: Re-sign Root CRL
+        env:
+          CA_KEY_PEM: ${{ secrets.ROOT_CA_KEY }}
+        run: |
+          set -euo pipefail
+          . scripts/ca-lib.sh
+          pca_select root
+          pca_gencrl pages-dir/root.crl
+      - name: Re-sign Services Intermediate CRL
+        env:
+          CA_KEY_PEM: ${{ secrets.SVC_INT_KEY }}
+        run: |
+          set -euo pipefail
+          . scripts/ca-lib.sh
+          pca_select svc
+          pca_gencrl pages-dir/svc-int.crl
+      - name: Commit ledger and heartbeat (keeps the schedule alive)
+        run: |
+          date -u +%FT%TZ > db/last-refresh
+          git config user.name gha-pca-bot
+          git config user.email gha-pca-bot@users.noreply.github.com
+          git add db
+          git commit -m 'chore(pki): weekly CRL refresh'
+          git push
+      - run: rm -rf pages-dir/.git
+      - uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453  # v4.1.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./pages-dir
+          publish_branch: gh-pages

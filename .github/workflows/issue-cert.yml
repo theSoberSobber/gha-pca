@@ -1,0 +1,117 @@
+name: 2. Issue Certificate (CSR)
+run-name: issue ${{ inputs.profile }} ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      request_id:
+        description: 'Unique request id (8-32 lowercase hex)'
+        required: true
+        type: string
+      csr_b64:
+        description: 'Base64 PEM CSR (single line)'
+        required: true
+        type: string
+      profile:
+        description: 'Certificate profile'
+        required: true
+        default: server
+        type: choice
+        options: [server, client, mitm-ca]
+      days:
+        description: 'Validity days (default 90 server/client, 7 mitm-ca; max 398 / 14)'
+        required: false
+        default: ''
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: pca-ledger
+  cancel-in-progress: false
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    environment: pca-signer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Validate CSR and sign
+        id: sign
+        env:
+          CA_KEY_PEM: ${{ inputs.profile == 'mitm-ca' && secrets.ROOT_CA_KEY || secrets.SVC_INT_KEY }}
+          CSR_B64: ${{ inputs.csr_b64 }}
+          PROFILE: ${{ inputs.profile }}
+          DAYS_IN: ${{ inputs.days }}
+          REQUEST_ID: ${{ inputs.request_id }}
+        run: |
+          set -euo pipefail
+          . scripts/ca-lib.sh
+          fail() { echo "::error::$*"; exit 1; }
+          [[ "$REQUEST_ID" =~ ^[0-9a-f]{8,32}$ ]] || fail "bad request_id"
+          [ "${#CSR_B64}" -le 8192 ] || fail "CSR too large"
+          [[ "$CSR_B64" =~ ^[A-Za-z0-9+/=]+$ ]] || fail "csr_b64 must be single-line base64"
+          CSR="$WORK/request.csr"
+          printf '%s' "$CSR_B64" | base64 -d > "$CSR" || fail "base64 decode failed"
+          head -n1 "$CSR" | grep -q '^-----BEGIN CERTIFICATE REQUEST-----$' || fail "not a PEM CSR"
+          openssl req -in "$CSR" -noout -verify || fail "CSR signature invalid"
+
+          KEYTXT="$(openssl req -in "$CSR" -noout -pubkey | openssl pkey -pubin -noout -text)"
+          grep -q 'ASN1 OID: prime256v1' <<<"$KEYTXT" || fail "ECDSA P-256 key required"
+
+          case "$PROFILE" in
+            server|client) CA=svc;  EXT="ext_${PROFILE}"; DEF=90; MAX=398 ;;
+            mitm-ca)       CA=root; EXT=ext_mitm_ca;      DEF=7;  MAX=14 ;;
+            *) fail "unknown profile" ;;
+          esac
+          DAYS="${DAYS_IN:-$DEF}"
+          [[ "$DAYS" =~ ^[0-9]{1,3}$ ]] || fail "days must be an integer"
+          DAYS=$((10#$DAYS))
+          [ "$DAYS" -ge 1 ] && [ "$DAYS" -le "$MAX" ] || fail "days must be 1..$MAX for $PROFILE"
+
+          export REQ_SAN=""
+          if [ "$PROFILE" = server ]; then
+            # `openssl req -ext` does not exist on 3.0/3.6, so read the SAN out of -text.
+            SAN="$(openssl req -in "$CSR" -noout -text \
+              | awk '/X509v3 Subject Alternative Name/{getline; sub(/^[[:space:]]+/,""); gsub(/[[:space:]]+$/,""); printf "%s", $0}' \
+              | sed -e 's/IP Address:/IP:/g' || true)"
+            item='(DNS:[A-Za-z0-9.*-]{1,253}|IP:[0-9A-Fa-f:.]{2,45})'
+            re="^${item}(, ${item}){0,19}$"
+            [[ "$SAN" =~ $re ]] || fail "server CSR needs a SAN of 1-20 DNS/IP entries"
+            export REQ_SAN="$SAN"
+          fi
+          if [ "$PROFILE" = mitm-ca ]; then
+            SUBJ="$(openssl req -in "$CSR" -noout -subject -nameopt RFC2253)"
+            re='^subject=CN=[A-Za-z0-9._ -]{1,64}$'
+            [[ "$SUBJ" =~ $re ]] || fail "mitm-ca subject must be exactly CN=<simple name>"
+          fi
+
+          pca_select "$CA"
+          ISS_END="$(date -u -d "$(openssl x509 -in "$CA_CERT_PATH" -noout -enddate | cut -d= -f2)" +%s)"
+          [ $(( $(date -u +%s) + DAYS * 86400 )) -le "$ISS_END" ] || fail "certificate would outlive its issuing CA"
+
+          mkdir -p out
+          pca_sign "$EXT" "$DAYS" "$CSR" out/cert.crt
+          if [ "$CA" = root ]; then cat out/cert.crt certs/root.crt > out/fullchain.pem
+          else cat out/cert.crt certs/svc-int.crt certs/root.crt > out/fullchain.pem; fi
+          openssl verify -CAfile certs/root.crt -untrusted certs/svc-int.crt out/cert.crt
+
+          SERIAL="$(openssl x509 -in out/cert.crt -noout -serial | cut -d= -f2)"
+          echo "$SERIAL" > out/serial.txt
+          echo "serial=$SERIAL" >> "$GITHUB_OUTPUT"
+          echo "Issued $PROFILE serial \`$SERIAL\` (CA: $CA, days: $DAYS)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Commit ledger
+        env:
+          PROFILE: ${{ inputs.profile }}
+          SERIAL: ${{ steps.sign.outputs.serial }}
+        run: |
+          git config user.name gha-pca-bot
+          git config user.email gha-pca-bot@users.noreply.github.com
+          git add db
+          git commit -m "chore(pki): issue ${PROFILE} cert (serial ${SERIAL})"
+          git push
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: signed-cert-${{ inputs.request_id }}
+          path: |
+            out/cert.crt
+            out/fullchain.pem
+            out/serial.txt
+          retention-days: 1

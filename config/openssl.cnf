@@ -1,0 +1,70 @@
+[ req ]
+distinguished_name = req_dn
+[ req_dn ]
+CN = Common Name
+
+[ ca ]
+default_ca = CA_default
+
+[ CA_default ]
+database         = $ENV::DB_PATH
+new_certs_dir    = /dev/shm/issued
+certificate      = $ENV::CA_CERT_PATH
+serial           = $ENV::SERIAL_PATH
+crlnumber        = $ENV::CRLNUM_PATH
+private_key      = $ENV::CA_KEY_PATH
+default_md       = sha256
+preserve         = no
+policy           = policy_loose
+unique_subject   = no
+copy_extensions  = none
+default_crl_days = 14
+
+[ policy_loose ]
+countryName            = optional
+stateOrProvinceName    = optional
+localityName           = optional
+organizationName       = optional
+organizationalUnitName = optional
+commonName             = supplied
+emailAddress           = optional
+
+[ ext_root_ca ]
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid:always
+basicConstraints       = critical, CA:true, pathlen:1
+keyUsage               = critical, keyCertSign, cRLSign
+
+[ ext_svc_int ]
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid:always
+basicConstraints       = critical, CA:true, pathlen:0
+keyUsage               = critical, keyCertSign, cRLSign
+crlDistributionPoints  = URI:$ENV::CRL_URL
+
+[ ext_mitm_ca ]
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid:always
+basicConstraints       = critical, CA:true, pathlen:0
+keyUsage               = critical, keyCertSign, cRLSign
+crlDistributionPoints  = URI:$ENV::CRL_URL
+
+[ ext_server ]
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid:always
+basicConstraints       = critical, CA:false
+keyUsage               = critical, digitalSignature
+extendedKeyUsage       = serverAuth
+subjectAltName         = $ENV::REQ_SAN
+crlDistributionPoints  = URI:$ENV::CRL_URL
+
+[ ext_client ]
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid:always
+basicConstraints       = critical, CA:false
+keyUsage               = critical, digitalSignature
+extendedKeyUsage       = clientAuth
+crlDistributionPoints  = URI:$ENV::CRL_URL
+
+[ crl_ext ]
+authorityKeyIdentifier = keyid:always

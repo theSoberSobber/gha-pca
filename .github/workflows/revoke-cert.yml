@@ -1,0 +1,72 @@
+name: 3. Revoke Certificate & Publish CRL
+on:
+  workflow_dispatch:
+    inputs:
+      ca:
+        description: 'Issuing CA'
+        required: true
+        default: svc
+        type: choice
+        options: [svc, root]
+      serial:
+        description: 'Hex serial of the certificate (from issue summary / serial.txt)'
+        required: true
+        type: string
+      reason:
+        description: 'RFC 5280 reason'
+        required: true
+        default: superseded
+        type: choice
+        options: [unspecified, keyCompromise, CACompromise, affiliationChanged, superseded, cessationOfOperation]
+permissions:
+  contents: write
+concurrency:
+  group: pca-ledger
+  cancel-in-progress: false
+jobs:
+  revoke:
+    runs-on: ubuntu-latest
+    environment: pca-signer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          ref: gh-pages
+          path: pages-dir
+      - name: Revoke and regenerate CRL
+        env:
+          CA_KEY_PEM: ${{ inputs.ca == 'root' && secrets.ROOT_CA_KEY || secrets.SVC_INT_KEY }}
+          CA_CHOICE: ${{ inputs.ca }}
+          SERIAL_IN: ${{ inputs.serial }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          set -euo pipefail
+          . scripts/ca-lib.sh
+          fail() { echo "::error::$*"; exit 1; }
+          [[ "$SERIAL_IN" =~ ^[0-9A-Fa-f]{1,40}$ ]] || fail "serial must be 1-40 hex chars"
+          SERIAL="$(echo "$SERIAL_IN" | tr 'a-f' 'A-F')"
+          if [ $(( ${#SERIAL} % 2 )) -eq 1 ]; then SERIAL="0${SERIAL}"; fi
+          pca_select "$CA_CHOICE"
+          STATUS="$(awk -F'\t' -v s="$SERIAL" '$4 == s {print $1}' "$DB_PATH")"
+          [ "$STATUS" = V ] || fail "serial $SERIAL not found or not valid (status: ${STATUS:-none})"
+          REV="$(date -u +%y%m%d%H%M%SZ),${REASON}"
+          awk -F'\t' -v OFS='\t' -v s="$SERIAL" -v rd="$REV" '$4 == s && $1 == "V" { $1 = "R"; $3 = rd } { print }' "$DB_PATH" > "$WORK/db.tmp"
+          cat "$WORK/db.tmp" > "$DB_PATH"
+          pca_gencrl "pages-dir/${CRL_NAME}.crl"
+          openssl crl -inform DER -in "pages-dir/${CRL_NAME}.crl" -noout -text | grep -q "$SERIAL" || fail "serial missing from new CRL"
+      - name: Commit ledger
+        env:
+          CA_CHOICE: ${{ inputs.ca }}
+          REASON: ${{ inputs.reason }}
+        run: |
+          git config user.name gha-pca-bot
+          git config user.email gha-pca-bot@users.noreply.github.com
+          git add db
+          git commit -m "chore(pki): revoke ${CA_CHOICE} serial (${REASON})"
+          git push
+      - run: rm -rf pages-dir/.git
+      - uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453  # v4.1.0
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./pages-dir
+          publish_branch: gh-pages
