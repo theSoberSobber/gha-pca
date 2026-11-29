@@ -41,6 +41,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.BOOTSTRAP_PAT }}
           ROOT_CN: ${{ inputs.root_cn }}
+          PKI_CRL_BASE_URL: ${{ vars.PKI_CRL_BASE_URL }}
           SVC_CN: ${{ inputs.svc_int_cn }}
         run: |
           set -euo pipefail

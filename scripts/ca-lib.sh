@@ -10,16 +10,23 @@ mkdir -p "$WORK" /dev/shm/issued
 pca_cleanup() { shred -u "$WORK"/*.key 2>/dev/null || true; }
 trap pca_cleanup EXIT
 
-pca_pages_base() {
-  local owner="${GITHUB_REPOSITORY_OWNER,,}" repo="${GITHUB_REPOSITORY#*/}"
-  if [ "${repo,,}" = "${owner}.github.io" ]; then echo "http://${owner}.github.io"; else echo "http://${owner}.github.io/${repo}"; fi
+# Base URL embedded in the CRL distribution points of newly issued certs.
+# GitHub Pages force-redirects http://<owner>.github.io to https://, and some
+# clients refuse the cross-scheme redirect while fetching a CRL, so the default
+# is a plain-HTTP host. Override per repository with the PKI_CRL_BASE_URL
+# Actions variable (Settings -> Secrets and variables -> Actions -> Variables),
+# or per run with the same env var. Only newly signed certs pick up a change:
+# existing certs keep the URL they were issued with.
+pca_crl_base() {
+  local base="${PKI_CRL_BASE_URL:-http://pki.1110777.xyz}"
+  printf '%s' "${base%/}"
 }
 
 # Selects the CA and exports variables used by config/openssl.cnf.
 # Key comes from $CA_KEY_PEM, or from a pre-placed $WORK/<ca>.key (init only).
 pca_select() {
   local ca="$1" base
-  base="$(pca_pages_base)"
+  base="$(pca_crl_base)"
   case "$ca" in
     root) CA_CERT_PATH="$PWD/certs/root.crt"; CRL_NAME=root ;;
     svc)  CA_CERT_PATH="$PWD/certs/svc-int.crt"; CRL_NAME=svc-int ;;

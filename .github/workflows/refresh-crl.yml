@@ -21,6 +21,7 @@ jobs:
       - name: Re-sign Root CRL
         env:
           CA_KEY_PEM: ${{ secrets.ROOT_CA_KEY }}
+          PKI_CRL_BASE_URL: ${{ vars.PKI_CRL_BASE_URL }}
         run: |
           set -euo pipefail
           . scripts/ca-lib.sh
@@ -29,6 +30,7 @@ jobs:
       - name: Re-sign Services Intermediate CRL
         env:
           CA_KEY_PEM: ${{ secrets.SVC_INT_KEY }}
+          PKI_CRL_BASE_URL: ${{ vars.PKI_CRL_BASE_URL }}
         run: |
           set -euo pipefail
           . scripts/ca-lib.sh

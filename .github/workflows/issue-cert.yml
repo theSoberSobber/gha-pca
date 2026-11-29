@@ -41,6 +41,7 @@ jobs:
           PROFILE: ${{ inputs.profile }}
           DAYS_IN: ${{ inputs.days }}
           REQUEST_ID: ${{ inputs.request_id }}
+          PKI_CRL_BASE_URL: ${{ vars.PKI_CRL_BASE_URL }}
         run: |
           set -euo pipefail
           . scripts/ca-lib.sh

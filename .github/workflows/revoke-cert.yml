@@ -39,6 +39,7 @@ jobs:
           CA_CHOICE: ${{ inputs.ca }}
           SERIAL_IN: ${{ inputs.serial }}
           REASON: ${{ inputs.reason }}
+          PKI_CRL_BASE_URL: ${{ vars.PKI_CRL_BASE_URL }}
         run: |
           set -euo pipefail
           . scripts/ca-lib.sh

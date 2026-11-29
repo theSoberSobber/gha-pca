@@ -103,20 +103,31 @@ and are never published here.
    `(root)`. (Pages cannot be enabled before `gh-pages` exists, which is why
    this step comes after init.)
 
-### Verify the Pages redirect (do this after enabling Pages)
+### CRL base URL (do this after enabling Pages)
+
+GitHub Pages force-redirects `http://<owner>.github.io/...` to `https://`, and
+some clients refuse the cross-scheme redirect while fetching a CRL. Newly
+issued certificates therefore embed `http://pki.1110777.xyz/<ca>.crl` instead
+of a Pages URL, so that host must serve the files published to the `gh-pages`
+branch (`root.crl`, `svc-int.crl`, `root.crt`, `svc-int.crt`, `svc-chain.pem`).
+
+The value is configurable: set the `PKI_CRL_BASE_URL` repository variable
+(*Settings -> Secrets and variables -> Actions -> Variables*) to override it,
+or export the same variable for a one-off run. `scripts/ca-lib.sh` reads it at
+signing time, so a change only applies to certificates issued afterwards.
+
+Certificates already issued keep the URL they were signed with — the Services
+Intermediate CA in this repository embeds the old
+`http://<owner>.github.io/gha-pca/svc-int.crl`. That is expected and does not
+warrant re-initialising the PKI: the Root CA certificate carries no CRL
+distribution point at all, so only the intermediate's own revocation check
+still points at the redirecting host.
+
+Check that the host serves the CRLs over plain HTTP:
 
 ```bash
-curl -sI http://<owner>.github.io/gha-pca/root.crl
+curl -sI http://pki.1110777.xyz/root.crl
 ```
-
-GitHub Pages commonly **301-redirects `http://` to `https://`**. Plain `http`
-is used in the CRL distribution points by design, and GitHub's own certificate
-is WebPKI-issued, so there is no "circular TLS" problem — but a client that
-refuses cross-scheme redirects while fetching a CRL (e.g. Windows CryptoAPI in
-some configurations) will fail revocation checking. If you see a redirect and
-need strict `http` availability, attach a custom domain to Pages that allows
-`http`, and update `pca_pages_base` in `scripts/ca-lib.sh` accordingly (then
-re-issue or accept that existing certs still point at the old URL).
 
 Note also that **Pages on private repositories requires a paid plan**, and
 everything published to Pages — CRLs, public certs — plus the `db/` ledger is
@@ -187,7 +198,7 @@ workflow asserts the serial appears in the new CRL.
 To check a certificate against the published CRL:
 
 ```bash
-curl -sO http://<owner>.github.io/gha-pca/svc-int.crl
+curl -sO http://pki.1110777.xyz/svc-int.crl
 openssl crl -inform DER -in svc-int.crl -outform PEM -out svc-int.crl.pem
 openssl verify -crl_check -CAfile certs/root.crt -untrusted certs/svc-int.crt \
   -CRLfile svc-int.crl.pem cert.crt

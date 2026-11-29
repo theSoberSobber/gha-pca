@@ -24,7 +24,7 @@ High
 15.  CSR policy was only a signature check. Added: ECDSA P-256 only, SAN allow-list, CA-profile CN check.
 16.  Revoke script: no input validation, no serial normalisation (index serials are uppercase, even-length hex).
 Verify after first deploy (cannot be guaranteed by spec)
-• GitHub Pages usually 301-redirects http:// to https://. Run curl -sI http://<owner>.github.io/<repo>/root.crl. The "circular TLS" rationale is wrong (GitHub's cert is WebPKI, not your CA), but plain http is kept per design. If a redirect occurs, some clients (e.g. Windows CryptoAPI) will fail to fetch CRLs; the fix is a custom domain with http allowed.
+• GitHub Pages usually 301-redirects http:// to https://. Run curl -sI http://<owner>.github.io/<repo>/root.crl. The "circular TLS" rationale is wrong (GitHub's cert is WebPKI, not your CA), but plain http is kept per design. If a redirect occurs, some clients (e.g. Windows CryptoAPI) will fail to fetch CRLs. Addressed: CRL distribution points are built by pca_crl_base, defaulting to http://pki.1110777.xyz and overridable with the PKI_CRL_BASE_URL repository variable. Only newly issued certs change; the Root CA certificate has no CRL distribution point.
 • Pages on private repos needs a paid plan, and the published CRLs, certs and db/index.txt (subjects) are public.
 Residual risks (accepted, document in README)
 • Anyone with write access can dispatch workflows; anyone who can edit workflows on main can exfiltrate keys. Use branch protection and CODEOWNERS on .github/ and scripts/.
@@ -133,16 +133,19 @@ mkdir -p "$WORK" /dev/shm/issued
 pca_cleanup() { shred -u "$WORK"/*.key 2>/dev/null || true; }
 trap pca_cleanup EXIT
 
-pca_pages_base() {
-  local owner="${GITHUB_REPOSITORY_OWNER,,}" repo="${GITHUB_REPOSITORY#*/}"
-  if [ "${repo,,}" = "${owner}.github.io" ]; then echo "http://${owner}.github.io"; else echo "http://${owner}.github.io/${repo}"; fi
+# Base URL embedded in CRL distribution points of newly issued certs.
+# Configurable via the PKI_CRL_BASE_URL Actions variable; existing certs keep
+# the URL they were issued with.
+pca_crl_base() {
+  local base="${PKI_CRL_BASE_URL:-http://pki.1110777.xyz}"
+  printf '%s' "${base%/}"
 }
 
 # Selects the CA and exports variables used by config/openssl.cnf.
 # Key comes from $CA_KEY_PEM, or from a pre-placed $WORK/<ca>.key (init only).
 pca_select() {
   local ca="$1" base
-  base="$(pca_pages_base)"
+  base="$(pca_crl_base)"
   case "$ca" in
     root) CA_CERT_PATH="$PWD/certs/root.crt"; CRL_NAME=root ;;
     svc)  CA_CERT_PATH="$PWD/certs/svc-int.crt"; CRL_NAME=svc-int ;;
