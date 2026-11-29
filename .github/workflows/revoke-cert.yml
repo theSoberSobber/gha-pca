@@ -66,6 +66,7 @@ jobs:
           git commit -m "chore(pki): revoke ${CA_CHOICE} serial (${REASON})"
           git push
       - run: rm -rf pages-dir/.git && cp pages/index.html pages-dir/index.html
+      - run: bash scripts/pki-inventory.sh --html > pages-dir/inventory.html
       - uses: peaceiris/actions-gh-pages@84c30a85c19949d7eee79c4ff27748b70285e453  # v4.1.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
