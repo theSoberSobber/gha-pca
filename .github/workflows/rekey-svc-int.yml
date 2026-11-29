@@ -35,7 +35,8 @@ jobs:
           set -euo pipefail
           . scripts/ca-lib.sh
           fail() { echo "::error::$*"; exit 1; }
-          [[ "$SVC_CN" =~ ^[A-Za-z0-9._-][A-Za-z0-9 ._-]{0,63}$ ]] || fail "bad CN"
+          cn_re='^[A-Za-z0-9._-][A-Za-z0-9 ._-]{0,63}$'
+          [[ "$SVC_CN" =~ $cn_re ]] || fail "bad CN"
           [[ "$DAYS_IN" =~ ^[0-9]{1,4}$ ]] || fail "days must be an integer"
           DAYS=$((10#$DAYS_IN))
           [ "$DAYS" -ge 1 ] || fail "days must be positive"
