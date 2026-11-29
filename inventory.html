@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gha-pca — certificate inventory</title>
+<style>
+  :root { color-scheme: dark light; }
+  body { margin: 0 auto; max-width: 72rem; padding: 3rem 1.25rem 4rem;
+         font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: #0f1115; color: #e6e6e6; }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; letter-spacing: -.01em; }
+  p.lede { color: #9aa0a6; margin-top: 0; }
+  table { width: 100%; border-collapse: collapse; margin-top: 1.5rem; }
+  th, td { text-align: left; padding: .55rem .6rem; border-top: 1px solid #23262d;
+           vertical-align: top; }
+  th { font-size: .72rem; text-transform: uppercase; letter-spacing: .08em;
+       color: #9aa0a6; border-top: 0; }
+  td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  code { font-size: .85em; color: #cfd3da; word-break: break-all; }
+  .valid { color: #6ee7a8; } .revoked { color: #ff8f8f; } .expired { color: #c8a96a; }
+  a { color: #7fb2ff; }
+</style>
+</head>
+<body>
+<h1>Certificate inventory</h1>
+<p class="lede">Generated from the CA ledgers. Status, expiry and revocation as recorded
+by <code>openssl ca</code>. Public material: <a href="svc-chain.pem">svc-chain.pem</a>,
+<a href="root.crt">root.crt</a>, CRLs <a href="root.crl">root.crl</a> /
+<a href="svc-int.crl">svc-int.crl</a>.</p>
+<table>
+<thead><tr><th>Issuing CA</th><th>Status</th><th>Subject</th><th>Serial</th>
+<th>Expires</th><th>Days</th><th>Revoked</th></tr></thead>
+<tbody>
+<tr><td>Sober Root CA 2026</td><td class="revoked">revoked</td><td>CN=Sober Issuing CA 2026</td><td><code>29891E1DC580FB18781A68233CA138CA35537FE6</code></td><td class="num">2031-11-27</td><td class="num">1823</td><td class="num">2026-11-29 (superseded)</td></tr>
+<tr><td>Sober Root CA 2026</td><td class="revoked">revoked</td><td>CN=lab-mitm</td><td><code>468C7012DB113A40F44775224D569CB1EA903346</code></td><td class="num">2026-12-05</td><td class="num">5</td><td class="num">2026-11-28 (superseded)</td></tr>
+<tr><td>Sober Root CA 2026</td><td class="valid">valid</td><td>CN=my-mitm</td><td><code>3FA39082E5BCD4B54A819AC288A95C2261CD7EFD</code></td><td class="num">2026-12-06</td><td class="num">6</td><td class="num"></td></tr>
+<tr><td>Sober Root CA 2026</td><td class="valid">valid</td><td>CN=Sober Issuing CA 2026 R2</td><td><code>30357B25A06DC052A1980799FB55A7A22669C84F</code></td><td class="num">2031-11-03</td><td class="num">1799</td><td class="num"></td></tr>
+<tr><td>Sober Issuing CA 2026 R2</td><td class="valid">valid</td><td>CN=vpn.lab</td><td><code>588BBB905CCA37FFD4222F026842619DADE330C6</code></td><td class="num">2027-02-27</td><td class="num">89</td><td class="num"></td></tr>
+</tbody>
+</table>
+</body>
+</html>
