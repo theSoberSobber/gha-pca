@@ -1,0 +1,94 @@
+name: 5. Re-key Services Intermediate
+run-name: rekey svc-int ${{ inputs.svc_cn }}
+on:
+  workflow_dispatch:
+    inputs:
+      svc_cn:
+        description: 'Common Name for the new intermediate'
+        required: true
+        default: 'Sober Issuing CA 2026 R2'
+        type: string
+      days:
+        description: 'Validity in days (must not outlive the root)'
+        required: true
+        default: '1800'
+        type: string
+permissions:
+  contents: write
+concurrency:
+  group: pca-rekey
+  cancel-in-progress: false
+jobs:
+  rekey:
+    runs-on: ubuntu-latest
+    environment: pca-signer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - name: Generate and sign a replacement intermediate
+        id: gen
+        env:
+          ROOT_CA_KEY: ${{ secrets.ROOT_CA_KEY }}
+          SVC_CN: ${{ inputs.svc_cn }}
+          DAYS_IN: ${{ inputs.days }}
+          PKI_CRL_BASE_URL: ${{ vars.PKI_CRL_BASE_URL }}
+        run: |
+          set -euo pipefail
+          . scripts/ca-lib.sh
+          fail() { echo "::error::$*"; exit 1; }
+          [[ "$SVC_CN" =~ ^[A-Za-z0-9._-][A-Za-z0-9 ._-]{0,63}$ ]] || fail "bad CN"
+          [[ "$DAYS_IN" =~ ^[0-9]{1,4}$ ]] || fail "days must be an integer"
+          DAYS=$((10#$DAYS_IN))
+          [ "$DAYS" -ge 1 ] || fail "days must be positive"
+
+          openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$WORK/new-svc.key"
+          openssl req -new -key "$WORK/new-svc.key" -subj "/CN=$SVC_CN" -out "$WORK/new-svc.csr"
+
+          export CA_KEY_PEM="$ROOT_CA_KEY"
+          pca_select root
+
+          ROOT_END="$(date -u -d "$(openssl x509 -in certs/root.crt -noout -enddate | cut -d= -f2)" +%s)"
+          [ $(( $(date -u +%s) + DAYS * 86400 )) -le "$ROOT_END" ] || fail "intermediate would outlive the root"
+
+          mkdir -p out
+          pca_sign ext_svc_int "$DAYS" "$WORK/new-svc.csr" out/svc-int.crt
+
+          [ "$(openssl pkey -in "$WORK/new-svc.key" -pubout)" = \
+            "$(openssl x509 -in out/svc-int.crt -noout -pubkey)" ] || fail "key mismatch"
+          openssl verify -CAfile certs/root.crt out/svc-int.crt
+          openssl x509 -in out/svc-int.crt -noout -subject -enddate -ext crlDistributionPoints
+
+          cp "$WORK/new-svc.key" out/svc-int.key
+          openssl x509 -in out/svc-int.crt -noout -serial | cut -d= -f2 > out/svc-int.serial
+          echo "serial=$(cat out/svc-int.serial)" >> "$GITHUB_OUTPUT"
+      - name: Stage the replacement on a branch
+        env:
+          NEW_SERIAL: ${{ steps.gen.outputs.serial }}
+          SVC_CN: ${{ inputs.svc_cn }}
+        run: |
+          set -euo pipefail
+          OLD_SERIAL="$(openssl x509 -in certs/svc-int.crt -noout -serial | cut -d= -f2)"
+          mkdir -p certs/archive db/archive
+          cp certs/svc-int.crt "certs/archive/svc-int-${OLD_SERIAL}.crt"
+          cp db/svc-index.txt "db/archive/svc-index-${OLD_SERIAL}.txt"
+
+          # The new intermediate starts its own ledger; the old one is dead once
+          # the old intermediate is revoked at the root.
+          : > db/svc-index.txt
+          printf '1000\n' > db/svc-serial
+          printf '1000\n' > db/svc-crlnumber
+          rm -f db/svc-index.txt.attr db/svc-index.txt.old db/svc-index.txt.attr.old
+
+          cp out/svc-int.crt certs/svc-int.crt
+          cat certs/svc-int.crt certs/root.crt > certs/svc-chain.pem
+
+          git config user.name gha-pca-bot
+          git config user.email gha-pca-bot@users.noreply.github.com
+          git checkout -b "rekey/svc-int-${NEW_SERIAL}"
+          git add certs db
+          git commit -m "chore(pki): re-key services intermediate (${SVC_CN}, serial ${NEW_SERIAL})"
+          git push origin "rekey/svc-int-${NEW_SERIAL}"
+          echo "Pushed branch rekey/svc-int-${NEW_SERIAL}; install the artifact as SVC_INT_KEY, then merge." >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: svc-int-rekey
+          path: out/
